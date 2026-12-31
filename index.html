@@ -116,6 +116,11 @@ details.unseen{margin-top:14px}details.unseen summary{cursor:pointer;color:var(-
 .unseen p{color:var(--mute);font-size:15px}
 form{display:grid;gap:8px}
 form input{width:100%}
+.sug{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:-2px 0 10px;padding:2px 2px 4px;-webkit-overflow-scrolling:touch}
+.sug::-webkit-scrollbar{display:none}
+.sug button{flex:0 0 auto;font:inherit;font-size:16px;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--edge);background:var(--glass2);color:var(--ink);cursor:pointer;white-space:nowrap;box-shadow:inset 0 1px 0 var(--edge)}
+.sug button small{color:var(--mute);font-size:13px;margin-left:4px}
+html[data-skin=pop] .sug button{border:2.5px solid var(--pline);border-radius:14px;background:var(--pcard);box-shadow:3px 3px 0 var(--pline);font-weight:800}
 .acts{display:flex;gap:8px}.acts .btn:not(.mic){flex:1 1 0;padding-inline:12px}
 @media (max-width:600px){.flagbox img,.namecard{width:min(100%,260px)}.sil{width:min(100%,260px)}.flagbox{margin-bottom:12px}.q{font-size:18px;margin-bottom:8px}#ask{padding:14px}.hint#hint.tip{display:none}}
 main{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
@@ -155,6 +160,7 @@ html[data-skin=pop] .seg button[aria-pressed=true]{background:var(--pyel);color:
       <p class="q" id="q"></p>
       <form id="form" autocomplete="off">
         <input id="answer" aria-label="Antwort" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+        <div class="sug" id="sug" hidden></div>
         <div class="acts"><button type="button" class="btn ghost" id="skip">Weiß ich nicht</button><button class="btn" type="submit">Prüfen</button></div>
       </form>
       <p class="hint tip" id="hint">Tipp: Groß-/Kleinschreibung und Umlaute sind egal, kleine Tippfehler auch.</p>
@@ -238,7 +244,7 @@ function silhouette(st){
   const W=440,H=480,p=d3.geoMercator().fitExtent([[16,16],[W-16,H-16]],SFC),path=d3.geoPath(p);
   return `<svg class="sil" viewBox="0 0 ${W} ${H}" role="img" aria-label="Deutschlandkarte, ein Bundesland ist markiert">${S.map(x=>x===st?'':`<path class="o" d="${path(x.f)}"/>`).join('')}<path class="t" d="${path(st.f)}"/></svg>`;
 }
-function askUI(q,ph){$('q').textContent=q;const i=$('answer');i.placeholder=ph;i.value='';$('askui').hidden=false;$('result').hidden=true;if(matchMedia('(pointer:fine)').matches)i.focus()}
+function askUI(q,ph){$('q').textContent=q;const i=$('answer');i.placeholder=ph;i.value='';$('sug').hidden=true;$('askui').hidden=false;$('result').hidden=true;if(matchMedia('(pointer:fine)').matches)i.focus()}
 function next(){
   if(!queue.length){finish();return}
   cur=queue.shift();phase='ask';step=1;first=null;$('step').innerHTML='';
@@ -399,6 +405,32 @@ function finish(){
 
 $('form').onsubmit=e=>{e.preventDefault();const v=$('answer').value.trim();if(!v){$('answer').focus();return}answer(v)};
 $('skip').onclick=()=>answer(null);
+// Vorschläge beim Tippen: alle passenden Einträge, beste Treffer zuerst
+function sugList(raw){
+  const k=norm(raw||'');if(!k)return [];
+  const items=mode==='de'?S:C,de=mode==='de';
+  const lab=it=>mode==='flag'||(de&&step===1)?it.n:it.cap;
+  const keys=it=>mode==='flag'?[it.n,...it.a]:mode==='cap'?(it.ca||[it.cap]):step===1?[it.n,...(STATE_ALIAS[it.id]||[])]:(it.ca||[it.cap]);
+  const out=[];
+  for(const it of items){
+    const L=lab(it),nl=norm(L);let r=9,via='';
+    if(nl.startsWith(k))r=0;
+    else if(L.split(/[\s\-–]+/).some(w=>norm(w).startsWith(k)))r=1;
+    else for(const a of keys(it)){const na=norm(a);if(na.startsWith(k)){r=2;via=a;break}}
+    if(r===9&&k.length>=3&&nl.includes(k))r=3;
+    if(r<9)out.push({it,L,r,via:via&&norm(via)!==nl?via:''});
+  }
+  return out.sort((a,b)=>a.r-b.r||a.L.localeCompare(b.L,'de'));
+}
+function showSug(){
+  const box=$('sug'),list=sugList($('answer').value);
+  if(!list.length){box.hidden=true;box.innerHTML='';return}
+  box.innerHTML=list.map((x,i)=>`<button type="button" data-i="${i}">${esc(x.L)}${x.via?`<small>(${esc(x.via)})</small>`:''}</button>`).join('');
+  box._l=list;box.hidden=false;box.scrollLeft=0;
+}
+$('answer').addEventListener('input',showSug);
+$('sug').addEventListener('pointerdown',e=>{if(e.target.closest('button'))e.preventDefault()});
+$('sug').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=$('sug')._l[+b.dataset.i];$('answer').value=x.L;$('sug').hidden=true;answer(x.L)});
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const t=b.dataset.t;if(t==='stats')return showStats(mode);if(t!==mode)setMode(t);else showGame();scrollTo({top:0})};
 const coarse=matchMedia('(pointer:coarse)').matches;
 $('answer').addEventListener('focus',()=>{if(coarse)document.body.classList.add('typing')});
